@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.Locale
 
 data class ScheduleState(
     val currentTime: LocalTime = LocalTime.now(),
@@ -23,6 +24,8 @@ data class ScheduleState(
     val nextPeriod: TimeSlot? = null,
     val remainingSeconds: Long = 0,
     val isBreak: Boolean = false,
+    val isBeforeSchool: Boolean = false,
+    val isFreePeriod: Boolean = false,
     val isWeekend: Boolean = false,
     val isSchoolDay: Boolean = true
 )
@@ -55,7 +58,6 @@ class ScheduleViewModel : ViewModel() {
         val isWeekend = today == DayOfWeek.SATURDAY || today == DayOfWeek.SUNDAY
         
         if (isWeekend) {
-            // Only update state when day changes on weekends, but always update time
             if (lastDay != today) {
                 _state.value = ScheduleState(
                     currentTime = now,
@@ -65,34 +67,42 @@ class ScheduleViewModel : ViewModel() {
                 )
                 lastDay = today
             } else {
-                // Update only the time to keep it fresh even on weekends
                 _state.value = _state.value.copy(currentTime = now)
             }
             return
         }
         
+        val isBeforeSchool = Schedule.isBeforeSchool(now)
         val currentPeriod = Schedule.getCurrentPeriod(now)
-        val nextPeriod = Schedule.getNextPeriod(now)
         val isBreak = Schedule.isBreakTime(now)
+        val isAfterSchool = Schedule.isAfterSchool(now)
         
-        // Use optimized lookup instead of find() on list
         val currentLesson = if (currentPeriod != null) {
             Schedule.getLessonForDayAndPeriod(today, currentPeriod.periodNumber)
         } else null
         
-        val nextLesson = if (nextPeriod != null) {
-            Schedule.getLessonForDayAndPeriod(today, nextPeriod.periodNumber)
-        } else null
+        val nextLesson = Schedule.getNextLessonForDay(today, now)
+        val nextPeriod = nextLesson?.let { Schedule.getTimeSlotForPeriod(it.periodNumber) }
         
-        val remainingSeconds = if (currentPeriod != null) {
-            currentPeriod.getRemainingSeconds(now)
-        } else if (nextPeriod != null && !isBreak) {
-            0
-        } else {
-            0
+        val isFreePeriod = currentPeriod != null && currentLesson == null && nextLesson != null
+        
+        val remainingSeconds = when {
+            currentLesson != null && currentPeriod != null -> {
+                currentPeriod.getRemainingSeconds(now)
+            }
+            isBeforeSchool && nextPeriod != null -> {
+                nextPeriod.getSecondsUntilStart(now)
+            }
+            isBreak && nextPeriod != null -> {
+                nextPeriod.getSecondsUntilStart(now)
+            }
+            isFreePeriod && nextPeriod != null -> {
+                nextPeriod.getSecondsUntilStart(now)
+            }
+            else -> 0L
         }
         
-        val isSchoolDay = now.isBefore(Schedule.timeSlots.last().endTime)
+        val isSchoolDay = !isAfterSchool && (currentLesson != null || nextLesson != null)
         
         _state.value = ScheduleState(
             currentTime = now,
@@ -103,6 +113,8 @@ class ScheduleViewModel : ViewModel() {
             nextPeriod = nextPeriod,
             remainingSeconds = remainingSeconds,
             isBreak = isBreak,
+            isBeforeSchool = isBeforeSchool,
+            isFreePeriod = isFreePeriod,
             isWeekend = false,
             isSchoolDay = isSchoolDay
         )
@@ -110,9 +122,13 @@ class ScheduleViewModel : ViewModel() {
         lastDay = today
     }
     
-    fun formatRemainingTime(seconds: Long): String {
-        val minutes = seconds / 60
-        val secs = seconds % 60
-        return String.format("%02d:%02d", minutes, secs)
+    fun formatRemainingTime(seconds: Long): String = formatRemainingTimeStatic(seconds)
+
+    companion object {
+        fun formatRemainingTimeStatic(seconds: Long): String {
+            val minutes = seconds / 60
+            val secs = seconds % 60
+            return String.format(Locale.getDefault(), "%02d:%02d", minutes, secs)
+        }
     }
 }

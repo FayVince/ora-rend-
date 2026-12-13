@@ -21,9 +21,9 @@ data class TimeSlot(
     val startTime: LocalTime,
     val endTime: LocalTime
 ) {
-    // Pre-compute seconds for performance optimization (private as only used internally)
-    private val startSeconds = startTime.toSecondOfDay()
+    // Pre-compute end seconds for performance optimization
     private val endSeconds = endTime.toSecondOfDay()
+    private val startSeconds = startTime.toSecondOfDay()
     
     fun isInPeriod(time: LocalTime): Boolean {
         return !time.isBefore(startTime) && time.isBefore(endTime)
@@ -35,6 +35,14 @@ data class TimeSlot(
         }
         val current = currentTime.toSecondOfDay()
         return maxOf(0, endSeconds - current).toLong()
+    }
+
+    fun getSecondsUntilStart(currentTime: LocalTime): Long {
+        if (!currentTime.isBefore(startTime)) {
+            return 0L
+        }
+        val current = currentTime.toSecondOfDay()
+        return maxOf(0, startSeconds - current).toLong()
     }
 }
 
@@ -122,9 +130,12 @@ object Schedule {
             dayLessons.associateBy { it.periodNumber }
         }
     
+    // Cache for quick time slot lookup by period number
+    private val timeSlotsByPeriod: Map<Int, TimeSlot> = timeSlots.associateBy { it.periodNumber }
+    
     // Cache first and last time slots for quick access
-    private val firstTimeSlot = timeSlots.first()
-    private val lastTimeSlot = timeSlots.last()
+    val firstTimeSlot: TimeSlot = timeSlots.first()
+    val lastTimeSlot: TimeSlot = timeSlots.last()
     
     fun getLessonsForDay(dayOfWeek: DayOfWeek): List<Lesson> {
         return lessonsByDay[dayOfWeek] ?: emptyList()
@@ -132,6 +143,10 @@ object Schedule {
     
     fun getLessonForDayAndPeriod(dayOfWeek: DayOfWeek, periodNumber: Int): Lesson? {
         return lessonsByDayAndPeriod[dayOfWeek]?.get(periodNumber)
+    }
+
+    fun getTimeSlotForPeriod(periodNumber: Int): TimeSlot? {
+        return timeSlotsByPeriod[periodNumber]
     }
     
     fun getCurrentPeriod(currentTime: LocalTime): TimeSlot? {
@@ -141,10 +156,26 @@ object Schedule {
     fun getNextPeriod(currentTime: LocalTime): TimeSlot? {
         return timeSlots.firstOrNull { currentTime.isBefore(it.startTime) }
     }
+
+    fun getNextLessonForDay(dayOfWeek: DayOfWeek, currentTime: LocalTime): Lesson? {
+        val dayLessons = getLessonsForDay(dayOfWeek)
+        return dayLessons.firstOrNull { lesson ->
+            val slot = getTimeSlotForPeriod(lesson.periodNumber)
+            slot != null && slot.startTime.isAfter(currentTime)
+        }
+    }
+
+    fun isBeforeSchool(currentTime: LocalTime): Boolean {
+        return currentTime.isBefore(firstTimeSlot.startTime)
+    }
+
+    fun isAfterSchool(currentTime: LocalTime): Boolean {
+        return !currentTime.isBefore(lastTimeSlot.endTime)
+    }
     
     fun isBreakTime(currentTime: LocalTime): Boolean {
         return getCurrentPeriod(currentTime) == null && 
-               currentTime.isAfter(firstTimeSlot.startTime) &&
+               !currentTime.isBefore(firstTimeSlot.startTime) &&
                currentTime.isBefore(lastTimeSlot.endTime)
     }
 }
