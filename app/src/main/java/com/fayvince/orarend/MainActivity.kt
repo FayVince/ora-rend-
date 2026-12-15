@@ -4,8 +4,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
-import androidx.wear.compose.material.MaterialTheme
-import com.fayvince.orarend.ui.ScheduleScreen
+import com.fayvince.orarend.presentation.theme.OrarendTheme
+import com.fayvince.orarend.presentation.ui.ScheduleScreen
+
+import com.google.android.horologist.compose.layout.AppScaffold
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -18,7 +20,10 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun WearApp() {
-    MaterialTheme {
-        ScheduleScreen()
+    OrarendTheme {
+        // Horologist AppScaffold manages global swipe-to-dismiss and time ticking globally
+        AppScaffold {
+            ScheduleScreen()
+        }
     }
 }
